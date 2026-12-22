@@ -1,0 +1,20 @@
+{
+  "name": "pulsepilot-adaptive",
+  "version": "1.0.0",
+  "description": "Adaptive breathing and focus trainer driven by live Presage SmartSpectra signals",
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "build:renderer": "node esbuild.config.mjs",
+    "start": "npm run build:renderer && electron . --no-sandbox"
+  },
+  "dependencies": {
+    "@smartspectra/node-sdk": "^3.5.0",
+    "buffer": "^6.0.3",
+    "electron": "^28.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0",
+    "esbuild-plugins-node-modules-polyfill": "^1.8.3"
+  }
+}
