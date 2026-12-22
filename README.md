@@ -151,3 +151,24 @@ visual/interactive heuristic — not a diagnostic or emotion-recognition claim.
 `demo-trace.json` in the repo root is a recorded trace of decoded metrics used
 only by Demo Mode. It contains no raw video and no personal identifiers. Replace
 it with your own capture if you prefer.
+
+### Live vs Demo metrics
+
+- **Pulse rate** streams reliably in live mode.
+- **Breathing rate** is emitted by the SDK only after its breathing window fills with
+  high-confidence chest visibility; under typical webcam framing it may stay `—`
+  until the user holds still with chest in frame for ~30–60s.
+- **HRV RMSSD** requires confidence ≥50 over a 60s NN window; the UI shows
+  `HRV pending` when the window completes without a confident value.
+- **Expression** is requested via `faceMetrics`; the SDK currently emits
+  `expression: []` under indoor webcam lighting, so the HUD shows `—` rather
+  than a placeholder `0.00`. Demo Mode replays a recorded trace with expression
+  values to show the visual coupling.
+
+### Demo Mode
+
+The consent screen includes **Watch simulated session (no camera / key)**. It
+replays `demo-trace.json` through the full HUD + checklist + countdown path,
+displays a yellow **SIMULATED — no camera, no SDK** banner, and opens the camera
+preview for visual context (no SDK startup, no API key). Live mode remains the
+primary path.

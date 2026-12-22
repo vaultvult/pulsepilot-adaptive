@@ -16,15 +16,22 @@ const brVal = document.getElementById('brVal');
 const prVal = document.getElementById('prVal');
 const hrvVal = document.getElementById('hrvVal');
 const paceVal = document.getElementById('paceVal');
+const exprVal = document.getElementById('exprVal');
 const hintEl = document.getElementById('hint');
 const retryBtn = document.getElementById('retryBtn');
 const statusEl = document.getElementById('status');
 const recDot = document.getElementById('recDot');
 const demoBanner = document.getElementById('demoBanner');
+const hrvCountdownEl = document.getElementById('hrvCountdown');
+const hrvStatusEl = document.getElementById('hrvStatus');
+const chkFace = document.getElementById('chk-face');
+const chkFraming = document.getElementById('chk-framing');
+const chkStill = document.getElementById('chk-still');
+const chkLight = document.getElementById('chk-light');
 
 const State = { CONSENT: 'consent', CALIBRATING: 'calibrating', ACTIVE: 'active' };
 let state = State.CONSENT;
-let demoMode = false;
+let mode = 'consent'; // 'live' | 'camera' | 'demo'
 let demoTimer = null;
 
 const signal = {
@@ -40,6 +47,17 @@ let pacerPeriodSec = BASE_PACER_PERIOD_SEC;
 let phase = 0;
 let lastFrameTs = null;
 let metricsCount = 0;
+let stream = null;
+let extractCanvas = null;
+let extractCtx = null;
+let framePumpId = null;
+let sendingFrames = false;
+
+let hrvCountdown = 60;
+let hrvCountdownTimer = null;
+let hrvCountdownActive = false;
+let hrvValueReceived = false;
+let hrvCheckState = { face: false, framing: false, still: false, light: false };
 
 function setStatus(text, color = '#4f8cff', recording = false) {
   if (statusEl) { statusEl.textContent = text; statusEl.style.color = color; }
@@ -57,101 +75,345 @@ function resetSignal() {
   prVal.textContent = '—';
   hrvVal.textContent = '—';
   paceVal.textContent = '—';
+  exprVal.textContent = '—';
+}
+
+function updateChecklistUI() {
+  const c = hrvCheckState;
+  if (chkFace) chkFace.classList.toggle('ok', c.face);
+  if (chkFraming) chkFraming.classList.toggle('ok', c.framing);
+  if (chkStill) chkStill.classList.toggle('ok', c.still);
+  if (chkLight) chkLight.classList.toggle('ok', c.light);
+}
+
+function resetHrvCountdown() {
+  hrvCountdown = 60;
+  hrvCountdownActive = false;
+  hrvValueReceived = false;
+  if (hrvCountdownTimer) { clearInterval(hrvCountdownTimer); hrvCountdownTimer = null; }
+  if (hrvCountdownEl) {
+    hrvCountdownEl.textContent = '60s';
+    hrvCountdownEl.classList.remove('ready', 'pending');
+  }
+  if (hrvStatusEl) hrvStatusEl.textContent = 'Waiting for stable signal…';
+  updateChecklistUI();
+}
+
+function startHrvCountdown() {
+  const allOk = hrvCheckState.face && hrvCheckState.framing && hrvCheckState.still && hrvCheckState.light;
+  if (!allOk) return;
+  if (hrvCountdownActive) return;
+  hrvCountdownActive = true;
+  if (hrvStatusEl) hrvStatusEl.textContent = 'Counting…';
+  if (hrvCountdownTimer) clearInterval(hrvCountdownTimer);
+  hrvCountdownTimer = setInterval(() => {
+    if (!hrvCountdownActive) return;
+    const stillOk = hrvCheckState.face && hrvCheckState.framing && hrvCheckState.still && hrvCheckState.light;
+    if (!stillOk) { resetHrvCountdown(); return; }
+    hrvCountdown = Math.max(0, hrvCountdown - 1);
+    if (hrvCountdownEl) {
+      if (hrvCountdown > 0) {
+        hrvCountdownEl.textContent = hrvCountdown + 's';
+        hrvCountdownEl.classList.remove('ready', 'pending');
+      } else if (hrvValueReceived) {
+        hrvCountdownEl.textContent = 'HRV ready';
+        hrvCountdownEl.classList.add('ready');
+        hrvCountdownEl.classList.remove('pending');
+        if (hrvStatusEl) hrvStatusEl.textContent = 'HRV value available';
+      } else {
+        hrvCountdownEl.textContent = 'HRV pending';
+        hrvCountdownEl.classList.add('pending');
+        hrvCountdownEl.classList.remove('ready');
+        if (hrvStatusEl) hrvStatusEl.textContent = 'Window complete — awaiting confident HRV';
+      }
+    }
+  }, 1000);
+}
+
+function setChecklist(patch) {
+  Object.assign(hrvCheckState, patch);
+  updateChecklistUI();
+  const allOk = hrvCheckState.face && hrvCheckState.framing && hrvCheckState.still && hrvCheckState.light;
+  if (allOk && state === State.ACTIVE) startHrvCountdown();
+  else resetHrvCountdown();
+}
+
+
+
+function extractBreathing(m) {
+  const b = m.breathing || m.Breathing || m.chestBreathing || m.abdomenBreathing || m.respiration || m.respiratory;
+  if (!b) return null;
+  const tryNum = (v) => {
+    if (v == null) return null;
+    if (typeof v === "number") return Number.isFinite(v) ? v : null;
+    if (typeof v === "object") {
+      if ("value" in v) return tryNum(v.value);
+      if ("rate" in v) return tryNum(v.rate);
+    }
+    if (Array.isArray(v) && v.length) return tryNum(v[v.length - 1]);
+    return null;
+  };
+  const direct = tryNum(b.rate) ?? tryNum(b.Rate) ?? tryNum(b.breathingRate) ?? tryNum(b.breathing_rate) ?? tryNum(b.value) ?? tryNum(b.respirationRate) ?? tryNum(b.respiratoryRate);
+  if (direct != null && direct > 0) return direct;
+  // fallback: scan one level deep for any numeric field > 0
+  for (const k of Object.keys(b)) {
+    const v = tryNum(b[k]);
+    if (v != null && v > 0) return v;
+  }
+  return null;
 }
 
 function applyMetrics(m) {
   if (!m) return;
   metricsCount++;
   const now = Date.now();
-  const breathing = m.breathing || m.Breathing;
   const cardio = m.cardio || m.Cardio;
   const face = m.face || m.Face || m.expression || m.Expression;
 
-  const brArr = breathing?.rate || breathing?.Rate;
-  const br = brArr?.at?.(-1)?.value ?? brArr?.at?.(-1);
-  if (br != null && Number(br) > 0) {
-    signal.breathingRate = Number(br);
+  const br = extractBreathing(m);
+  if (br != null && br > 0) {
+    signal.breathingRate = br;
     signal.lastBreathingAt = now;
-    brVal.textContent = signal.breathingRate.toFixed(1);
+    brVal.textContent = br.toFixed(1);
   }
 
-  const prArr = cardio?.pulseRate || cardio?.pulse_rate;
-  const pr = prArr?.at?.(-1)?.value ?? prArr?.at?.(-1);
-  if (pr != null && Number(pr) > 0) {
-    signal.pulseRate = Number(pr);
+  let pr = null;
+  if (cardio) {
+    const prArr = cardio.pulseRate || cardio.pulse_rate || cardio.PulseRate;
+    if (Array.isArray(prArr) && prArr.length) {
+      const last = prArr[prArr.length - 1];
+      const v = last?.value ?? last;
+      if (v != null && Number(v) > 0) pr = Number(v);
+    }
+  }
+  if (pr != null) {
+    signal.pulseRate = pr;
     signal.lastPulseAt = now;
-    prVal.textContent = signal.pulseRate.toFixed(0);
+    prVal.textContent = pr.toFixed(0);
   }
 
+  let hrv = null;
   const hrvArr = cardio?.hrv;
-  const hrv = Array.isArray(hrvArr) && hrvArr.length
-    ? (hrvArr.at(-1)?.rmssd ?? hrvArr.at(-1)?.value)
-    : null;
+  if (Array.isArray(hrvArr) && hrvArr.length) {
+    const last = hrvArr[hrvArr.length - 1];
+    hrv = last?.rmssd ?? last?.value ?? null;
+  }
   if (hrv != null && Number(hrv) > 0) {
     signal.hrvRmssd = Number(hrv);
+    hrvValueReceived = true;
     hrvVal.textContent = signal.hrvRmssd.toFixed(1);
+    if (hrvCountdownEl) {
+      hrvCountdownEl.textContent = "HRV ready";
+      hrvCountdownEl.classList.add("ready");
+    }
   }
 
-  signal.exprIntensity = expressionIntensity(face);
+  if (face) {
+    const exp = face.expression || face.Expression || face.expressions;
+    const hasScores = Array.isArray(exp) && exp.length > 0;
+    if (hasScores) {
+      signal.exprIntensity = expressionIntensity(face);
+      exprVal.textContent = signal.exprIntensity.toFixed(2);
+    } else if (exprVal.textContent === "0.00" || exprVal.textContent === "—") {
+      exprVal.textContent = "—";
+    }
+  }
 
   if (signal.breathingRate != null || signal.pulseRate != null) {
     if (state !== State.ACTIVE) {
       state = State.ACTIVE;
-      hintEl.textContent = '';
-      setStatus(demoMode ? 'DEMO — Simulated signal' : 'REC — Live signal active', '#4ade80', true);
+      hintEl.textContent = "";
+      setStatus(mode === "demo" ? "DEMO — Simulated signal" : "REC — Live signal active", "#4ade80", true);
+      if (mode === "demo" || mode === "live") {
+        setChecklist({ face: true, framing: true, still: true, light: true });
+      }
     }
   }
 }
 
+
+
+async function ensureStream() {
+  if (stream && stream.active) return stream;
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  const cams = devices.filter((d) => d.kind === 'videoinput');
+  const preferred = cams.find((c) => /webcam|hp|usb|integrated/i.test(c.label)) || cams[0];
+  if (!preferred) throw new Error('No video input device found');
+  stream = await navigator.mediaDevices.getUserMedia({
+    video: {
+      deviceId: { exact: preferred.deviceId },
+      width: { exact: 640 },
+      height: { exact: 480 },
+      frameRate: { exact: 30 },
+    },
+    audio: false,
+  });
+  preview.srcObject = stream;
+  return stream;
+}
+
+function startFramePump() {
+  if (framePumpId) return;
+  extractCanvas = document.createElement('canvas');
+  extractCanvas.width = 640;
+  extractCanvas.height = 480;
+  extractCtx = extractCanvas.getContext('2d', { willReadFrequently: true });
+  let lastSend = 0;
+  const minIntervalMs = 1000 / 30;
+  const pump = (now) => {
+    framePumpId = requestAnimationFrame(pump);
+    if (!sendingFrames) return;
+    if (!preview.videoWidth) return;
+    if (now - lastSend < minIntervalMs) return;
+    lastSend = now;
+    try {
+      extractCtx.drawImage(preview, 0, 0, 640, 480);
+      const img = extractCtx.getImageData(0, 0, 640, 480);
+      window.pulsepilot.sendFrame(640, 480, img.data.buffer);
+    } catch (e) {
+      console.error('[PulsePilot] frame extract error', e.message);
+    }
+  };
+  framePumpId = requestAnimationFrame(pump);
+}
+
+function stopFramePump() {
+  sendingFrames = false;
+  if (framePumpId) { cancelAnimationFrame(framePumpId); framePumpId = null; }
+}
+
 function attachSdkListeners() {
   window.pulsepilot.onValidation(({ code, hint }) => {
-    if (demoMode) return;
+    if (mode !== 'live') return;
     const displayHint = hint ? hint.replace(/\band record\b\.?/i, '').replace(/\s+/g, ' ').trim() : '';
     hintEl.textContent = displayHint;
+
+    const c = { face: true, framing: true, still: true, light: true };
+    switch (code) {
+      case 0: break;
+      case 1: c.face = false; break;
+      case 7: c.framing = false; break;
+      case 11:
+      case 14: c.light = false; break;
+      case 12: c.still = false; break;
+      case 15:
+      case 16: c.framing = false; break;
+      default:
+        if (hint) c.still = false;
+    }
+    setChecklist(c);
     if (code === 0) setStatus('REC — Locked on face', '#4ade80', true);
     else setStatus('Adjusting…', '#ffb84d', false);
   });
 
   window.pulsepilot.onError(({ code, msg }) => {
-    if (demoMode) return;
+    if (mode !== 'live') return;
     setStatus(`Error ${code}`, '#ef4444', false);
     hintEl.textContent = `SDK error ${code}: ${msg}`;
     retryBtn.style.display = 'inline-block';
+    stopFramePump();
+    resetHrvCountdown();
   });
 
   window.pulsepilot.onMetrics((m) => {
-    if (demoMode) return;
-    applyMetrics(m);
+    if (mode !== "live") return;
+    window.__dbgCount = (window.__dbgCount || 0) + 1;
+    if (window.__dbgCount <= 3) {
+      console.log("DEBUG_LIVE_METRICS #" + window.__dbgCount, JSON.stringify(m));
+    }
+        applyMetrics(m);
   });
 }
 
-async function startDemo() {
-  demoMode = true;
+async function startLive() {
+  mode = 'live';
   state = State.CALIBRATING;
   resetSignal();
-  if (demoBanner) demoBanner.style.display = 'block';
-  hintEl.textContent = 'Simulated session (no camera, no SDK)';
-  setStatus('DEMO — Simulated', '#facc15', false);
+  resetHrvCountdown();
+  if (demoBanner) demoBanner.style.display = 'none';
+  hintEl.textContent = 'Requesting camera…';
+  setStatus('Starting camera…', '#4f8cff', false);
+
+  try { await ensureStream(); }
+  catch (e) {
+    setStatus('Camera failed', '#ef4444', false);
+    hintEl.textContent = `Camera error: ${e.message}`;
+    retryBtn.style.display = 'inline-block';
+    return;
+  }
+
+  hintEl.textContent = 'Starting SDK…';
+  setStatus('Starting SDK…', '#4f8cff', false);
+
+  try { await window.pulsepilot.startSdk(API_KEY); }
+  catch (e) {
+    setStatus('SDK start failed', '#ef4444', false);
+    hintEl.textContent = `Failed to start SDK: ${e.message}`;
+    retryBtn.style.display = 'inline-block';
+    return;
+  }
+
+  sendingFrames = true;
+  startFramePump();
+  setStatus('Camera live — sending frames', '#4f8cff', false);
+}
+
+async function startCameraPreview() {
+  mode = 'camera';
+  state = State.CALIBRATING;
+  resetSignal();
+  resetHrvCountdown();
+  if (demoBanner) demoBanner.style.display = 'none';
+  hintEl.textContent = 'Camera preview only (no SDK, no key)';
+  setStatus('CAMERA — Preview only', '#4f8cff', false);
+  try { await ensureStream(); }
+  catch (e) {
+    setStatus('Camera failed', '#ef4444', false);
+    hintEl.textContent = `Camera error: ${e.message}`;
+    return;
+  }
+  signal.breathingRate = 6;
+  state = State.ACTIVE;
+  setStatus('CAMERA — Preview only', '#4ade80', true);
+}
+
+
+async function startDemo() {
+  mode = "demo";
+  state = State.CALIBRATING;
+  resetSignal();
+  resetHrvCountdown();
+  if (demoBanner) demoBanner.style.display = "block";
+  hintEl.textContent = "Simulated session (camera preview + simulated metrics)";
+  setStatus("DEMO — Simulated", "#facc15", false);
+
+  // Open camera for preview (no SDK, no key)
+  try {
+    await ensureStream();
+  } catch (e) {
+    console.warn("[PulsePilot] demo camera unavailable:", e.message);
+  }
 
   const trace = await window.pulsepilot.getDemoTrace();
   const frames = trace?.frames || [];
   if (!frames.length) {
-    hintEl.textContent = 'No demo-trace.json found — add one to the repo root.';
+    hintEl.textContent = "No demo-trace.json found — add one to the repo root.";
     return;
   }
   let i = 0;
   demoTimer = setInterval(() => {
-    applyMetrics(frames[i % frames.length]);
+    const frame = frames[i % frames.length];
+    applyMetrics(frame);
     i++;
   }, 500);
   state = State.ACTIVE;
-  setStatus('DEMO — Simulated signal', '#facc15', true);
+  setStatus("DEMO — Simulated signal", "#facc15", true);
+  setChecklist({ face: true, framing: true, still: true, light: true });
 }
+
 
 function stopDemo() {
   if (demoTimer) { clearInterval(demoTimer); demoTimer = null; }
-  demoMode = false;
-  if (demoBanner) demoBanner.style.display = 'none';
 }
 
 function render(ts) {
@@ -172,7 +434,6 @@ function render(ts) {
 
   ctx.clearRect(0, 0, 600, 600);
   const cx = 300, cy = 300;
-
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.fillStyle = `hsla(${hue}, 70%, ${50 + expr * 15}%, 0.85)`;
@@ -190,8 +451,12 @@ function render(ts) {
   }
 
   let centerText = 'Calibrating…';
-  if (state === State.ACTIVE) centerText = demoMode ? 'Simulated — breathe with the orb' : 'Breathe with the orb';
-  else if (hintEl.textContent) centerText = hintEl.textContent.replace(/\.$/, '');
+  if (state === State.ACTIVE) {
+    if (mode === 'demo') centerText = 'Simulated — breathe with the orb';
+    else centerText = 'Breathe with the orb';
+  } else if (hintEl.textContent) {
+    centerText = hintEl.textContent.replace(/\.$/, '');
+  }
 
   ctx.fillStyle = '#fff';
   ctx.font = centerText.length > 16 ? '600 13px system-ui' : '600 18px system-ui';
@@ -199,21 +464,29 @@ function render(ts) {
   ctx.fillText(centerText, cx, cy + 5);
 }
 
+function wireButtons() {
+  document.getElementById('consentBtn')?.addEventListener('click', () => {
+    document.getElementById('consent').style.display = 'none';
+    startLive();
+  });
+  document.getElementById('cameraBtn')?.addEventListener('click', () => {
+    document.getElementById('consent').style.display = 'none';
+    startCameraPreview();
+  });
+  document.getElementById('demoBtn')?.addEventListener('click', () => {
+    document.getElementById('consent').style.display = 'none';
+    startDemo();
+  });
+  retryBtn?.addEventListener('click', async () => {
+    retryBtn.style.display = 'none';
+    stopFramePump();
+    stopDemo();
+    try { await window.pulsepilot.stopSdk(); } catch {}
+    if (mode === "demo") await startDemo();
+    else await startLive();
+  });
+}
+
 attachSdkListeners();
+wireButtons();
 requestAnimationFrame(render);
-
-document.getElementById('consentBtn').addEventListener('click', () => {
-  document.getElementById('consent').style.display = 'none';
-  // live session start is handled by your existing startSession in the previous renderer;
-  // if startSession is not defined here, re-import/define it before running.
-});
-
-document.getElementById('demoBtn')?.addEventListener('click', () => {
-  document.getElementById('consent').style.display = 'none';
-  startDemo();
-});
-
-retryBtn.addEventListener('click', () => {
-  stopDemo();
-  retryBtn.style.display = 'none';
-});
