@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('pulsepilot', {
   getApiKey: () => ipcRenderer.invoke('pulsepilot:get-api-key'),
   startSdk: (apiKey) => ipcRenderer.invoke('pulsepilot:start-sdk', apiKey),
   stopSdk: () => ipcRenderer.invoke('pulsepilot:stop-sdk'),
+  getDemoTrace: () => ipcRenderer.invoke('pulsepilot:get-demo-trace'),
   sendFrame: (width, height, data) =>
     ipcRenderer.send('pulsepilot:frame', { width, height, data }),
   onValidation: (cb) => ipcRenderer.on('pulsepilot:validation', (_e, p) => cb(p)),

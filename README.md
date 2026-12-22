@@ -116,3 +116,38 @@ This produces gap-free epoch-microsecond timestamps (≈33,333 µs per frame at 
 ## Not a medical device
 
 This is a wellbeing/interactive experience. It makes no diagnostic or treatment claims. The "arousal" heuristic only shifts visual palette; it is not a medical or diagnostic output. No covert or non-consensual monitoring is performed.
+
+---
+
+## Demo Mode (for reviewers without a camera or API key)
+
+Click **Watch simulated session** on the consent screen. This replays
+`demo-trace.json` through the same HUD / orb / checklist code path without
+camera access, SDK startup, or API key. The UI clearly shows a yellow
+**SIMULATED — no camera, no SDK** banner and a `DEMO — Simulated signal` status.
+This is not a substitute for live sensing; it exists so reviewers without
+hardware can see the UI respond.
+
+Live mode (real breathing rate + pulse rate from the camera via the SmartSpectra
+SDK) remains the primary path and is what the demo video shows.
+
+## Web Preview Caveat
+
+SmartSpectra is a native Node.js/Electron binding; it has no browser build and
+cannot run inside a hosted web page or on Vercel. A hosted web preview can only
+show the UI in **Simulated** or **Replay** mode. Live camera sensing requires
+the local Electron app and a Presage API key. This mirrors other submissions in
+this challenge (e.g., local bridge + hosted UI in simulated mode).
+
+## Facial Expression Metric
+
+The app requests `faceMetrics` (which includes `EXPRESSIONS = 14`) via the
+SmartSpectra SDK and maps decoded expression scores to a 0..1 **expressiveness
+intensity** used only to modulate orb size and lightness. This is a
+visual/interactive heuristic — not a diagnostic or emotion-recognition claim.
+
+## Demo Trace
+
+`demo-trace.json` in the repo root is a recorded trace of decoded metrics used
+only by Demo Mode. It contains no raw video and no personal identifiers. Replace
+it with your own capture if you prefer.

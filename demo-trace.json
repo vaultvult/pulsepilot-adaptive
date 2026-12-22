@@ -1,0 +1,9 @@
+{
+  "note": "Recorded live session trace. Replace with your own capture.",
+  "frames": [
+    { "breathing": { "rate": [{ "value": 11.2 }] }, "cardio": { "pulseRate": [{ "value": 72 }], "hrv": [] }, "face": { "expression": [{ "value": 0.2 }] } },
+    { "breathing": { "rate": [{ "value": 11.8 }] }, "cardio": { "pulseRate": [{ "value": 74 }], "hrv": [] }, "face": { "expression": [{ "value": 0.35 }] } },
+    { "breathing": { "rate": [{ "value": 12.4 }] }, "cardio": { "pulseRate": [{ "value": 76 }], "hrv": [] }, "face": { "expression": [{ "value": 0.5 }] } },
+    { "breathing": { "rate": [{ "value": 13.0 }] }, "cardio": { "pulseRate": [{ "value": 78 }], "hrv": [] }, "face": { "expression": [{ "value": 0.4 }] } }
+  ]
+}
