@@ -75,7 +75,7 @@ function resetSignal() {
   prVal.textContent = '—';
   hrvVal.textContent = '—';
   paceVal.textContent = '—';
-  exprVal.textContent = '—';
+  if (exprVal) exprVal.textContent = '—';
 }
 
 function updateChecklistUI() {
@@ -124,7 +124,7 @@ function startHrvCountdown() {
         hrvCountdownEl.textContent = 'HRV pending';
         hrvCountdownEl.classList.add('pending');
         hrvCountdownEl.classList.remove('ready');
-        if (hrvStatusEl) hrvStatusEl.textContent = 'Window complete — awaiting confident HRV';
+        if (hrvStatusEl) hrvStatusEl.textContent = "SDK needs 60s of still data at confidence ≥50 to emit HRV RMSSD — this is normal, not a fault";
       }
     }
   }, 1000);
@@ -213,9 +213,9 @@ function applyMetrics(m) {
     const hasScores = Array.isArray(exp) && exp.length > 0;
     if (hasScores) {
       signal.exprIntensity = expressionIntensity(face);
-      exprVal.textContent = signal.exprIntensity.toFixed(2);
-    } else if (exprVal.textContent === "0.00" || exprVal.textContent === "—") {
-      exprVal.textContent = "—";
+      if (exprVal) exprVal.textContent = signal.exprIntensity.toFixed(2);
+    } else if (exprVal && (exprVal.textContent === "0.00" || exprVal.textContent === "—")) {
+      if (exprVal) exprVal.textContent = "—";
     }
   }
 
@@ -252,34 +252,31 @@ async function ensureStream() {
   return stream;
 }
 
+let framePumpInterval = null;
+
 function startFramePump() {
-  if (framePumpId) return;
-  extractCanvas = document.createElement('canvas');
+  if (framePumpInterval) return;
+  extractCanvas = document.createElement("canvas");
   extractCanvas.width = 640;
   extractCanvas.height = 480;
-  extractCtx = extractCanvas.getContext('2d', { willReadFrequently: true });
-  let lastSend = 0;
-  const minIntervalMs = 1000 / 30;
-  const pump = (now) => {
-    framePumpId = requestAnimationFrame(pump);
+  extractCtx = extractCanvas.getContext("2d", { willReadFrequently: true });
+
+  framePumpInterval = setInterval(() => {
     if (!sendingFrames) return;
     if (!preview.videoWidth) return;
-    if (now - lastSend < minIntervalMs) return;
-    lastSend = now;
     try {
       extractCtx.drawImage(preview, 0, 0, 640, 480);
       const img = extractCtx.getImageData(0, 0, 640, 480);
       window.pulsepilot.sendFrame(640, 480, img.data.buffer);
     } catch (e) {
-      console.error('[PulsePilot] frame extract error', e.message);
+      console.error("[PulsePilot] frame extract error", e.message);
     }
-  };
-  framePumpId = requestAnimationFrame(pump);
+  }, 33);
 }
 
 function stopFramePump() {
   sendingFrames = false;
-  if (framePumpId) { cancelAnimationFrame(framePumpId); framePumpId = null; }
+  if (framePumpInterval) { clearInterval(framePumpInterval); framePumpInterval = null; }
 }
 
 function attachSdkListeners() {
@@ -315,13 +312,14 @@ function attachSdkListeners() {
     resetHrvCountdown();
   });
 
+  let __metricsCount = 0;
   window.pulsepilot.onMetrics((m) => {
-    if (mode !== "live") return;
-    window.__dbgCount = (window.__dbgCount || 0) + 1;
-    if (window.__dbgCount <= 3) {
-      console.log("DEBUG_LIVE_METRICS #" + window.__dbgCount, JSON.stringify(m));
+    __metricsCount++;
+    if (__metricsCount <= 3 || __metricsCount % 60 === 0) {
+      console.log("[PulsePilot] metrics event #" + __metricsCount, Object.keys(m || {}));
     }
-        applyMetrics(m);
+    if (mode !== "live") return;
+            applyMetrics(m);
   });
 }
 
@@ -355,6 +353,10 @@ async function startLive() {
 
   sendingFrames = true;
   startFramePump();
+  window.__watchdog = setInterval(() => {
+    const n = window.__metricsCount || 0;
+    console.log("[PulsePilot] watchdog — metrics received so far:", n, "framesSent:", window.__framesSent || 0);
+  }, 10000);
   setStatus('Camera live — sending frames', '#4f8cff', false);
 }
 
