@@ -172,3 +172,12 @@ replays `demo-trace.json` through the full HUD + checklist + countdown path,
 displays a yellow **SIMULATED — no camera, no SDK** banner, and opens the camera
 preview for visual context (no SDK startup, no API key). Live mode remains the
 primary path.
+
+### Troubleshooting note: DNS for SDK API hosts
+
+The SDK's native HTTP client resolves `cont-api.physiology.presagetech.com` and
+`medical.physiology.presagetech.com` independently from the web portal. If those
+hosts resolve to private IPs (e.g. via a broken ISP/router DNS), the SDK's
+auth/metrics calls time out at 3 seconds with `Status code: 0` and metrics do
+not emit. Fix: ensure your system resolver returns the public AWS addresses
+(`awsglobalaccelerator.com` / `execute-api.us-east-1.amazonaws.com`).
