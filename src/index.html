@@ -103,7 +103,7 @@
       font-variant-numeric: tabular-nums;
       line-height: 1.1;
     }
-    .metric .label { font-size: 10px; color: #888; letter-spacing: 0.5px; }
+    .metric .label { font-size: 12px; color: #a0a0b0; letter-spacing: 0.5px; font-weight: 600; }
       .countdown {
       margin-top: 2px;
       font-size: 11px;
@@ -168,16 +168,24 @@
       color: #4ade80;
     }
     .panel-status {
-      margin-top: 8px;
-      font-size: 11px;
-      color: #ffb84d;
+      margin-top: 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+      line-height: 1.35;
+      color: #ffd27a;
     }
-      .metric-note {
-      font-size: 9px;
-      color: #777;
-      margin-top: 2px;
-      line-height: 1.2;
-      max-width: 120px;
+      
+      .hrv-note {
+      font-size: 32px !important;
+      font-weight: 800 !important;
+      color: #ffffff !important;
+      text-align: center;
+      letter-spacing: 0.4px;
+      margin-top: 16px;
+      padding: 0 24px;
+      width: 100%;
+      line-height: 1.25;
+      text-shadow: 0 0 10px rgba(255,255,255,0.15);
     }
   </style>
 </head>
@@ -216,14 +224,14 @@
       <div class="metric">
         <div class="value" id="hrvVal">—</div>
         <div class="label">HRV RMSSD</div>
-        <div id="hrvNote" class="metric-note">needs 60s still + SDK confidence ≥50</div>
         
       </div>
       <div class="metric">
         <div class="value" id="paceVal">—</div>
         <div class="label">PACER S/BREATH</div>
       </div>
-    </div>
+      </div>
+    <div id="hrvNote" class="hrv-note">HRV RMSSD: needs 60s still + SDK confidence ≥50</div>
   </div>
 
   <script type="module" src="./renderer.bundle.js"></script>
