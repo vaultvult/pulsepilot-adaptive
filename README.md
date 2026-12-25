@@ -160,10 +160,9 @@ it with your own capture if you prefer.
   until the user holds still with chest in frame for ~30–60s.
 - **HRV RMSSD** requires confidence ≥50 over a 60s NN window; the UI shows
   `HRV pending` when the window completes without a confident value.
-- **Expression** is requested via `faceMetrics`; the SDK currently emits
-  `expression: []` under indoor webcam lighting, so the HUD shows `—` rather
-  than a placeholder `0.00`. Demo Mode replays a recorded trace with expression
-  values to show the visual coupling.
+- **Expression** is not currently requested (`faceMetrics` removed from `requestedMetrics`);
+  the HUD focuses on the working metrics. Demo Mode replays a recorded trace with
+  expression values to show the visual coupling in the simulated session.
 
 ### Demo Mode
 
