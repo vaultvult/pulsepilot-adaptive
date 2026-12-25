@@ -139,12 +139,14 @@ show the UI in **Simulated** or **Replay** mode. Live camera sensing requires
 the local Electron app and a Presage API key. This mirrors other submissions in
 this challenge (e.g., local bridge + hosted UI in simulated mode).
 
-## Facial Expression Metric
+## Facial Expression Metric (explored, not currently requested)
 
-The app requests `faceMetrics` (which includes `EXPRESSIONS = 14`) via the
-SmartSpectra SDK and maps decoded expression scores to a 0..1 **expressiveness
-intensity** used only to modulate orb size and lightness. This is a
-visual/interactive heuristic — not a diagnostic or emotion-recognition claim.
+`faceMetrics` (which includes `EXPRESSIONS = 14`) was explored during development
+and mapped to a 0..1 expressiveness intensity for orb modulation. It was
+removed from `requestedMetrics` because the SDK emitted `expression: []` under
+indoor webcam lighting, and requesting it alongside breathing + cardio starved
+the breathing model's window. The HUD focuses on the working metrics:
+breathing rate, pulse rate, HRV RMSSD, and the derived pacer period.
 
 ## Demo Trace
 
